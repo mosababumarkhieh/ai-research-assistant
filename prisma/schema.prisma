@@ -1,0 +1,153 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ---------- Auth ----------
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String?
+  passwordHash  String
+  createdAt     DateTime       @default(now())
+  papers        Paper[]
+  conversations Conversation[]
+}
+
+// ---------- Papers & ingestion ----------
+
+enum PaperStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Paper {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String
+  filename   String
+  status     PaperStatus @default(PROCESSING)
+  error      String?
+  pageCount  Int         @default(0)
+  abstract   String?
+  createdAt  DateTime    @default(now())
+  sections   Section[]
+  chunks     Chunk[]
+  figures    Figure[]
+  artifacts  Artifact[]
+  inChats    ConversationPaper[]
+
+  @@index([userId, createdAt])
+}
+
+model Section {
+  id      String  @id @default(cuid())
+  paperId String
+  paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  order   Int
+  title   String
+  content String
+  summary String?
+  chunks  Chunk[]
+
+  @@index([paperId, order])
+}
+
+/// RAG unit. `embedding` is a pgvector column queried via raw SQL
+/// (Prisma cannot express vector distance operators natively).
+model Chunk {
+  id        String                      @id @default(cuid())
+  paperId   String
+  paper     Paper                       @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  sectionId String?
+  section   Section?                    @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  index     Int
+  page      Int?
+  content   String
+  embedding Unsupported("vector(1536)")?
+
+  @@index([paperId])
+}
+
+model Figure {
+  id          String  @id @default(cuid())
+  paperId     String
+  paper       Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  label       String // e.g. "Figure 3" or "Table 1"
+  caption     String
+  context     String // surrounding text where the figure is referenced
+  explanation String?
+  page        Int?
+
+  @@index([paperId])
+}
+
+// ---------- Generated study artifacts (cached) ----------
+
+enum ArtifactType {
+  STUDY_GUIDE
+  FLASHCARDS
+  QUIZ
+}
+
+model Artifact {
+  id        String       @id @default(cuid())
+  paperId   String
+  paper     Paper        @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  type      ArtifactType
+  content   Json
+  createdAt DateTime     @default(now())
+
+  @@unique([paperId, type])
+}
+
+// ---------- Chat ----------
+
+model Conversation {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String              @default("New conversation")
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  papers    ConversationPaper[]
+  messages  Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model ConversationPaper {
+  conversationId String
+  paperId        String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  paper          Paper        @relation(fields: [paperId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, paperId])
+}
+
+enum Role {
+  user
+  assistant
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           Role
+  content        String
+  /// Array of { n, paperId, paperTitle, chunkId, page, snippet } backing [n] markers
+  citations      Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
