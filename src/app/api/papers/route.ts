@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/auth";
 import { ingestPaper } from "@/lib/ingest";
+import { parsePdf } from "@/lib/pdf";
+import { MAX_UPLOAD_MB, MAX_PDF_PAGES } from "@/lib/limits";
 
 export const maxDuration = 300; // ingestion can take a few minutes on long papers
 
@@ -35,7 +37,7 @@ export async function POST(req: NextRequest) {
   try {
     const userId = await requireUserId();
 
-    const maxBytes = Number(process.env.MAX_UPLOAD_MB ?? 25) * 1024 * 1024;
+    const maxBytes = MAX_UPLOAD_MB * 1024 * 1024;
     const form = await req.formData();
     const file = form.get("file");
 
@@ -47,12 +49,19 @@ export async function POST(req: NextRequest) {
     }
     if (file.size > maxBytes) {
       return NextResponse.json(
-        { error: `File exceeds the ${process.env.MAX_UPLOAD_MB ?? 25} MB limit.` },
+        { error: `File exceeds the ${MAX_UPLOAD_MB} MB limit.` },
         { status: 413 }
       );
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    const parsed = await parsePdf(buffer);
+    if (parsed.pageCount > MAX_PDF_PAGES) {
+      return NextResponse.json(
+        { error: `File exceeds the ${MAX_PDF_PAGES} page limit.` },
+        { status: 413 }
+      );
+    }
 
     const paper = await prisma.paper.create({
       data: {
@@ -65,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     // Fire-and-forget ingestion. Status is polled by the client.
     // Swap for a queue worker under heavy load — see lib/ingest.ts.
-    void ingestPaper(paper.id, buffer);
+    void ingestPaper(paper.id, buffer, parsed);
 
     return NextResponse.json({ paper }, { status: 202 });
   } catch (res) {

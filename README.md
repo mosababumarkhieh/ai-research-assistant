@@ -106,16 +106,38 @@ scopes queries by `userId`; the vector search additionally joins on
 
 ## Production deployment
 
-**Vercel + managed Postgres (Neon / Supabase / RDS with pgvector):**
+**Vercel + Neon Postgres + pgvector:**
 
-1. Provision Postgres, run `CREATE EXTENSION vector;` (Neon/Supabase expose
-   this in the dashboard), set `DATABASE_URL`.
-2. Set `OPENAI_API_KEY`, `AUTH_SECRET`, `AUTH_TRUST_HOST=true`.
-3. `npx prisma migrate deploy` in the build step (already wired into
-   `npm run build` via `prisma generate`; run migrate from CI).
-4. Route `maxDuration` values are set (300s ingestion, 120s generation);
-   on Vercel this requires a plan that allows long function durations — or
-   move ingestion to a queue (recommended at scale).
+1. Push the project to GitHub.
+   `git add . && git commit -m "Prepare Vercel deployment" && git push -u origin main`
+2. Create a Neon database, copy the connection string, and set it as `DATABASE_URL`.
+3. In Neon, run:
+
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS vector;
+   ```
+
+4. In Vercel, import the GitHub repository.
+5. Set the build command to `npm run vercel-build` so Prisma migrations run during deployment.
+6. Add these Vercel environment variables:
+   - `DATABASE_URL`
+   - `OPENAI_API_KEY`
+   - `AUTH_SECRET`
+   - `AUTH_TRUST_HOST=true`
+   - `NEXT_PUBLIC_APP_URL=https://<your-vercel-domain>`
+   - `MAX_UPLOAD_MB=15`
+   - `MAX_PDF_PAGES=40`
+   - `OPENAI_SUMMARY_MODEL=gpt-4o-mini`
+7. After the first deployment, run production migrations any time the schema changes:
+
+   ```bash
+   npx prisma migrate deploy
+   ```
+
+8. If you want to keep ingestion lightweight for a demo, leave the default limits in place: 15 MB uploads, 40-page PDFs, and single-worker summary generation.
+
+The app also keeps the long-running ingestion route isolated from the Edge bundle,
+which is important for Prisma on Vercel.
 
 **Any container host (Fly.io, Railway, ECS, k8s):** the included
 `Dockerfile` builds a standalone Next.js image; run

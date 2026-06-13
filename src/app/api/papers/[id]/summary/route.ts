@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/auth";
 import { textCompletion } from "@/lib/openai";
+import { SUMMARY_MODEL } from "@/lib/limits";
 import { SECTION_SUMMARY_SYSTEM } from "@/lib/prompts";
 
 export const maxDuration = 120;
@@ -24,6 +25,7 @@ export async function POST(
         system: SECTION_SUMMARY_SYSTEM,
         user: `Section: ${s.title}\n\n${s.content.slice(0, 24_000)}`,
         maxTokens: 400,
+        model: SUMMARY_MODEL,
       });
       await prisma.section.update({ where: { id: s.id }, data: { summary } });
     }

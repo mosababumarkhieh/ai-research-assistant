@@ -12,9 +12,10 @@ export async function jsonCompletion<T>(opts: {
   system: string;
   user: string;
   maxTokens?: number;
+  model?: string;
 }): Promise<T> {
   const res = await openai.chat.completions.create({
-    model: CHAT_MODEL,
+    model: opts.model ?? CHAT_MODEL,
     response_format: { type: "json_object" },
     max_tokens: opts.maxTokens ?? 3000,
     temperature: 0.3,
@@ -31,9 +32,10 @@ export async function textCompletion(opts: {
   system: string;
   user: string;
   maxTokens?: number;
+  model?: string;
 }): Promise<string> {
   const res = await openai.chat.completions.create({
-    model: CHAT_MODEL,
+    model: opts.model ?? CHAT_MODEL,
     max_tokens: opts.maxTokens ?? 1500,
     temperature: 0.3,
     messages: [

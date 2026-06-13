@@ -3,6 +3,7 @@ import { parsePdf, detectSections, detectFigures } from "@/lib/pdf";
 import { chunkText } from "@/lib/chunking";
 import { embedTexts, toVectorLiteral } from "@/lib/embeddings";
 import { textCompletion } from "@/lib/openai";
+import { MAX_PDF_PAGES, SUMMARY_MODEL } from "@/lib/limits";
 import {
   ABSTRACT_SYSTEM,
   TITLE_SYSTEM,
@@ -17,10 +18,17 @@ import {
  * (BullMQ / Inngest / SQS) — it is deliberately self-contained so the only
  * change needed is where it is invoked from.
  */
-export async function ingestPaper(paperId: string, buffer: Buffer) {
+export async function ingestPaper(
+  paperId: string,
+  buffer: Buffer,
+  parsedInput?: Awaited<ReturnType<typeof parsePdf>>
+) {
   try {
     // 1. Parse PDF text
-    const parsed = await parsePdf(buffer);
+    const parsed = parsedInput ?? (await parsePdf(buffer));
+    if (parsed.pageCount > MAX_PDF_PAGES) {
+      throw new Error(`PDF exceeds the ${MAX_PDF_PAGES} page limit.`);
+    }
     if (parsed.fullText.length < 200) {
       throw new Error(
         "Could not extract text — the PDF may be a scanned image. OCR is not enabled."
@@ -100,6 +108,7 @@ export async function ingestPaper(paperId: string, buffer: Buffer) {
         system: SECTION_SUMMARY_SYSTEM,
         user: `Section: ${section.title}\n\n${section.content.slice(0, 24_000)}`,
         maxTokens: 400,
+        model: SUMMARY_MODEL,
       });
       await prisma.section.update({
         where: { id: section.id },
